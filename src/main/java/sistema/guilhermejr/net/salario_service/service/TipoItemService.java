@@ -85,7 +85,9 @@ public class TipoItemService {
                 throw new ExceptionDefault("Este item já foi usado em folhas e não pode trocar entre provento e desconto.");
             }
 
-            tipoItem.setDescricao(tipoItemRequest.getDescricao());
+            validarDescricaoUnica(tipoItemRequest.getDescricao(), id);
+
+            tipoItem.setDescricao(tipoItemRequest.getDescricao().trim());
             tipoItem.setDica(tipoItemRequest.getDica());
             tipoItem.setTipo(tipoItemRequest.getTipo());
 
@@ -119,10 +121,30 @@ public class TipoItemService {
 
     }
 
+    // Vale entre proventos e descontos e também para itens desativados: nesse caso o
+    // caminho é reativar o existente, não cadastrar outro. O índice único da V005 cobre
+    // o que escapar daqui (duas gravações ao mesmo tempo).
+    private void validarDescricaoUnica(String descricao, Long idAtual) {
+
+        UUID usuario = authenticationCurrentUserService.getCurrentUser().getId();
+        tipoItemRepository.findAllComMesmaDescricao(usuario, descricao).stream()
+                .filter(existente -> !existente.getId().equals(idAtual))
+                .findFirst()
+                .ifPresent(existente -> {
+                    String tipo = existente.getTipo().equals('P') ? "provento" : "desconto";
+                    String situacao = existente.getAtivo() ? "" : " (desativado; reative-o em vez de cadastrar outro)";
+                    throw new ExceptionDefault("Já existe o " + tipo + " \"" + existente.getDescricao() + "\"" + situacao + ".");
+                });
+
+    }
+
     private TipoItemResponse salvar(TipoItemRequest tipoItemRequest, Long id) {
+
+        validarDescricaoUnica(tipoItemRequest.getDescricao(), id);
 
         UUID usuario = authenticationCurrentUserService.getCurrentUser().getId();
         TipoItem tipoItem = tipoItemMapper.mapObject(tipoItemRequest);
+        tipoItem.setDescricao(tipoItemRequest.getDescricao().trim());
 
         if (id != null) {
             tipoItem.setId(id);
